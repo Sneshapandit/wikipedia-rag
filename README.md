@@ -1,8 +1,8 @@
 # Wikipedia RAG Chat Assistant
 
-A lightweight Retrieval-Augmented Generation (RAG) chatbot built with Python, FAISS, a sentence-transformer embedder, Wikipedia, and Streamlit.
+A lightweight retrieval-based question answering chatbot built with Python, FAISS, a sentence-transformer embedder, Wikipedia, and Streamlit.
 
-The model retrieves relevant Wikipedia content, builds a grounded answer from those sources, and shows clickable source links so users can verify the response directly on Wikipedia.
+It retrieves relevant Wikipedia passages, builds an answer from the best-matching sentences, and shows clickable source links so users can verify the response directly on Wikipedia.
 
 ## Features
 
@@ -33,6 +33,7 @@ The model retrieves relevant Wikipedia content, builds a grounded answer from th
 |-- app.py
 |-- rag_model.py
 |-- requirements.txt
+|-- test_rag_model.py
 |-- README.md
 ```
 
@@ -58,8 +59,8 @@ The model retrieves relevant Wikipedia content, builds a grounded answer from th
 ### 1. Clone the repository
 
 ```powershell
-git clone <your-repo-url>
-cd Wikipedia
+git clone https://github.com/Sneshapandit/wikipedia-rag.git
+cd wikipedia-rag
 ```
 
 ### 2. Create and activate a virtual environment
@@ -94,6 +95,13 @@ Then open the local URL shown in the terminal, usually:
 http://localhost:8501
 ```
 
+## Tests
+
+```powershell
+pip install pytest
+pytest
+```
+
 ## First Run Notes
 
 - The first run may take a little time because the embedding model must be downloaded once.
@@ -113,16 +121,7 @@ http://localhost:8501
 
 This project is designed to reduce hallucinations by grounding answers in retrieved Wikipedia content and refusing weak matches when necessary.
 
-Even so, it is still a lightweight RAG system, not a guaranteed source of truth. Users should review the linked Wikipedia sources for important or sensitive questions.
-
-## Current Improvements Over a RAG App
-
-- Better chunk cleaning and overlap
-- More conservative topic matching
-- Stronger no-answer behavior
-- Misspelling and near-match suggestions
-- Cleaner answer formatting
-- User-friendly Streamlit interface
+Answers are made of sentences taken from Wikipedia. No language model writes them, so the wording can be less smooth than a chatbot's. It is a lightweight system, not a guaranteed source of truth. Users should review the linked Wikipedia sources for important or sensitive questions.
 
 ## Limitations
 
@@ -134,7 +133,8 @@ Even so, it is still a lightweight RAG system, not a guaranteed source of truth.
 
 - Add Wikipedia result selection before answering for ambiguous topics
 - Add persistent FAISS index caching on disk
-- Add evaluation tests for retrieval quality
+- Measure retrieval quality on a set of test questions
+- Add an optional language model to write smoother answers
 - Add reranking for better source selection
 - Add richer answer cards and follow-up question suggestions
 

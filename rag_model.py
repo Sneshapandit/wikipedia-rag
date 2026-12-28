@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Dict, List, Sequence
+from typing import Dict, List, Sequence, Tuple
 
 import faiss
 import numpy as np
@@ -18,7 +18,6 @@ DEFAULT_TOPICS = [
 EMBEDDING_MODEL_NAME = "all-MiniLM-L6-v2"
 DEFAULT_TOP_K = 3
 MAX_CONTEXT_CHUNKS = 5
-MAX_NEW_TOKENS = 192
 MIN_RELEVANCE_SCORE = 0.38
 MIN_TOPIC_OVERLAP_RATIO = 0.5
 NOISY_SOURCE_PATTERNS = (
@@ -71,9 +70,7 @@ class WikipediaRAG:
     def clean_text(text: str) -> str:
         text = re.sub(r"==+[^=]+==+", " ", text)
         text = re.sub(r"\b[A-Z][A-Za-z]+ at (IMDb|TV Guide|Rotten Tomatoes|Bollywood Hungama|Discogs)\b", " ", text)
-        text = re.sub(r"\b[Mm]angeshkar [Ff]amily\b", " ", text)
         text = re.sub(r"\b[A-Z][A-Za-z]+ discography at Discogs\b", " ", text)
-        text = re.sub(r"\b[A-Z][A-Za-z]+ at [A-Z][A-Za-z ]+\b", " ", text)
         text = re.sub(r"\s+", " ", text)
         text = re.sub(r"\[\d+\]", "", text)
         return text.strip()
@@ -306,7 +303,7 @@ class WikipediaRAG:
     @classmethod
     def is_topic_relevant_to_query(cls, query: str, topic: str) -> bool:
         score = cls.score_topic_match(query, topic)
-        return score >= MIN_TOPIC_OVERLAP_RATIO or score >= 0.75
+        return score >= MIN_TOPIC_OVERLAP_RATIO
 
     @classmethod
     def rank_topics_for_query(cls, query: str, topics: Sequence[str]) -> List[str]:
@@ -329,7 +326,6 @@ class WikipediaRAG:
         if top_score < MIN_RELEVANCE_SCORE:
             return False
 
-        query_words = cls._word_set(query)
         filtered_suggestions = [
             item for item in suggestions if cls.is_topic_relevant_to_query(query, item)
         ]
@@ -384,7 +380,7 @@ class WikipediaRAG:
         lowered = query.strip().lower()
         if lowered.startswith("who is") or lowered.startswith("who was"):
             return "person"
-        if lowered.startswith("what is") or lowered.startswith("what was"):
+        if lowered.startswith(("what is", "what are", "what was", "what were")):
             return "concept"
         return "general"
 
@@ -467,16 +463,8 @@ class WikipediaRAG:
             return answer
 
         lower_answer = answer.lower()
-        if query_type == "person" and topic.lower() not in lower_answer[:80]:
-            return f"{topic} was {answer[0].lower() + answer[1:]}"
-        if query_type == "person" and " is the recipient of " in lower_answer[:120]:
-            return answer.replace(
-                f"{topic} is the recipient of",
-                f"{topic} was an Indian singer who received",
-                1,
-            )
-        if query_type == "general" and topic.lower() not in lower_answer[:80]:
-            return f"{topic} is {answer[0].lower() + answer[1:]}"
+        if query_type != "concept" and topic.lower() not in lower_answer[:80]:
+            return f"{topic}: {answer}"
         return answer
 
     @classmethod
@@ -503,33 +491,19 @@ class WikipediaRAG:
         )
 
     @staticmethod
-    def is_weak_answer(answer: str, contexts: Sequence[RetrievedChunk]) -> bool:
-        cleaned = answer.strip()
-        if len(cleaned) < 30:
-            return True
-        if len(cleaned.split()) < 18:
-            return True
-        if cleaned.lower() == "i don't know":
-            return False
-
-        source_names = {item.source.strip().lower().rstrip(".") for item in contexts}
-        if cleaned.lower().rstrip(".") in source_names:
-            return True
-        return False
-
-    @staticmethod
     def extract_topic_from_query(query: str) -> str:
         cleaned = query.strip().rstrip("?.!")
         patterns = [
-            r"(?i)^who is (.+)$",
-            r"(?i)^what is (.+)$",
+            r"(?i)^who (?:is|was) (.+)$",
+            r"(?i)^what (?:is|are|was|were) (.+)$",
             r"(?i)^tell me about (.+)$",
             r"(?i)^explain (.+)$",
         ]
         for pattern in patterns:
             match = re.match(pattern, cleaned)
             if match:
-                return match.group(1).strip().capitalize()
+                topic = match.group(1).strip()
+                return topic[:1].upper() + topic[1:]
         return cleaned[:1].upper() + cleaned[1:] if cleaned else ""
 
     @classmethod
@@ -554,33 +528,13 @@ class WikipediaRAG:
         if opening in weak_openings:
             topic = cls.extract_topic_from_query(query)
             if topic:
-                return f"{topic} {cleaned[0].lower() + cleaned[1:]}"
+                return f"{topic}: {cleaned}"
         topic = cls.extract_topic_from_query(query)
         topic_words = cls._word_set(topic)
         answer_start_words = cls._word_set(" ".join(cleaned.split()[:6]))
         if topic and topic_words and not (topic_words & answer_start_words):
-            return f"{topic} is {cleaned[0].lower() + cleaned[1:]}"
+            return f"{topic}: {cleaned}"
         return cleaned
-
-    @staticmethod
-    def build_prompt(query: str, contexts: Sequence[RetrievedChunk]) -> str:
-        joined_context = "\n\n".join(
-            f"Source: {item.source}\nContext: {item.text}" for item in contexts
-        )
-        return (
-            "You are a retrieval-augmented assistant.\n"
-            "Answer ONLY using the provided context. "
-            "If answer is not present, say 'I don't know'. "
-            "Keep the answer simple, clear, and helpful for a non-technical reader. "
-            "Write one brief but informative paragraph with 3 to 5 sentences. "
-            "Start with the topic name and a direct answer to the question, then add a little explanation, "
-            "key differences or examples when useful. "
-            "Do not mention the word context. Do not return bullet points. "
-            "Do not repeat the question.\n\n"
-            f"Context:\n{joined_context}\n\n"
-            f"Question: {query}\n"
-            "Answer:"
-        )
 
     def answer_question(
         self,

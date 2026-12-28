@@ -18,29 +18,6 @@ def build_wikipedia_url(title: str) -> str:
     return f"https://en.wikipedia.org/wiki/{quote(title.replace(' ', '_'))}"
 
 
-def unique_sources(contexts):
-    seen = set()
-    sources = []
-    for item in contexts:
-        source = item["source"]
-        if source in seen:
-            continue
-        seen.add(source)
-        sources.append(source)
-    return sources
-
-
-def render_source_links(contexts):
-    sources = unique_sources(contexts)
-    if not sources:
-        return
-
-    st.markdown("**Sources**")
-    for source in sources:
-        url = build_wikipedia_url(source)
-        st.markdown(f"- [{source}]({url})")
-
-
 def render_source_cards(contexts):
     if not contexts:
         return
