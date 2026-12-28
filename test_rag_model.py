@@ -48,6 +48,7 @@ def test_chunks_overlap():
 
 def test_clean_text_keeps_ordinary_sentences():
     assert WikipediaRAG.clean_text("She studied at Oxford University[3] in 1950.") == "She studied at Oxford University in 1950."
+    assert WikipediaRAG.clean_text("Alan Turing (; 23 June 1912) was born.") == "Alan Turing (23 June 1912) was born."
 
 
 def test_answer_comes_from_the_matching_source(rag):

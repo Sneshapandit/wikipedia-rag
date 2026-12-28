@@ -90,6 +90,7 @@ class WikipediaRAG:
         text = re.sub(r"\b[A-Z][A-Za-z]+ discography at Discogs\b", " ", text)
         text = re.sub(r"\s+", " ", text)
         text = re.sub(r"\[\d+\]", "", text)
+        text = re.sub(r"\(\s*[;,]\s*", "(", text)
         return text.strip()
 
     @classmethod
