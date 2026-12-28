@@ -81,3 +81,23 @@ def test_source_filter_still_works_when_many_topics_are_loaded(rag):
     ])
     results = rag.retrieve_for_sources("Turing", allowed_sources=["Alan Turing"], k=1)
     assert [item.source for item in results] == ["Alan Turing"]
+
+
+def test_reference_lists_are_removed():
+    page = "Alan Turing was a mathematician.\n\n== Early life ==\nHe was born in London.\n\n== References ==\nJones, G. Alan Turing: Part 1."
+    cleaned = WikipediaRAG.remove_back_matter(page)
+    assert "born in London" in cleaned
+    assert "Jones" not in cleaned
+
+
+def test_who_is_question_uses_the_start_of_the_article(rag, monkeypatch):
+    filler = " ".join(f"Turing is discussed again in computer note {n}." for n in range(60))
+    rag.add_documents([("Turing", "Turing was a codebreaker and mathematician from London. " + filler)])
+    monkeypatch.setattr(rag_model.wikipedia, "search", lambda term, results: ["Turing"])
+    result = rag.answer_question("Who was Turing?", augment_with_search=False)
+    assert result.answer.startswith("Turing was a codebreaker")
+
+
+def test_cut_off_sentences_are_skipped():
+    text = "relationship between two people was described. The complete sentence is kept here. The last one stops in the"
+    assert WikipediaRAG.split_sentences(text) == ["The complete sentence is kept here."]

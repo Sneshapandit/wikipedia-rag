@@ -32,6 +32,14 @@ NOISY_SOURCE_PATTERNS = (
 )
 
 
+BACK_MATTER = re.compile(
+    r"^==+\s*(see also|notes|notes and references|references|citations|sources|bibliography|"
+    r"works cited|further reading|external links)\s*==+\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+MIN_OPENING_TOPIC_SCORE = 0.85
+
+
 @dataclass
 class RetrievedChunk:
     text: str
@@ -69,6 +77,11 @@ class WikipediaRAG:
                 "Unable to load the embedding model. Make sure the model is available "
                 "locally or that this machine can reach Hugging Face."
             ) from exc
+
+    @staticmethod
+    def remove_back_matter(text: str) -> str:
+        match = BACK_MATTER.search(text)
+        return text[: match.start()].strip() if match else text
 
     @staticmethod
     def clean_text(text: str) -> str:
@@ -111,15 +124,13 @@ class WikipediaRAG:
             for option in exc.options[:5]:
                 try:
                     page = wikipedia.page(option, auto_suggest=False)
-                    return page.content
+                    return self.remove_back_matter(page.content)
                 except Exception:
                     continue
             return None
         except Exception:
             return None
-        summary = getattr(page, "summary", "") or ""
-        content = getattr(page, "content", "") or ""
-        return f"{summary}\n\n{content}".strip()
+        return self.remove_back_matter(getattr(page, "content", "") or "")
 
     @staticmethod
     def is_noisy_source(source: str) -> bool:
@@ -241,6 +252,19 @@ class WikipediaRAG:
         retrieved = self.retrieve(query, k=len(self.chunks))
         filtered = [item for item in retrieved if item.source in allowed]
         return filtered[:k]
+
+    def opening_chunk(self, query: str, topics: Sequence[str]) -> RetrievedChunk | None:
+        """For a "who is" or "what is" question, return the start of the matching article."""
+        if self.infer_query_type(query) == "general" or not topics:
+            return None
+        topic = topics[0]
+        if self.score_topic_match(query, topic) < MIN_OPENING_TOPIC_SCORE:
+            return None
+        for chunk in self.chunks:
+            if chunk["source"] == topic and chunk["chunk_id"] == "0":
+                vectors = self._encode_texts([query, chunk["text"]])
+                return RetrievedChunk(chunk["text"], topic, float(vectors[0] @ vectors[1]))
+        return None
 
     @staticmethod
     def build_source_snippet(text: str, max_chars: int = 180) -> str:
@@ -376,6 +400,8 @@ class WikipediaRAG:
                 continue
             if "==" in candidate:
                 continue
+            if candidate[0].islower() or candidate[-1] not in ".!?\")\u201d":
+                continue
             if " at IMDb" in candidate or " at TV Guide" in candidate or " at Rotten Tomatoes" in candidate:
                 continue
             if candidate.count(" at ") >= 2:
@@ -401,7 +427,7 @@ class WikipediaRAG:
         if not contexts:
             return "I don't know."
 
-        scored_sentences: List[tuple[float, str]] = []
+        scored_sentences: List[tuple[float, int, int, str]] = []
         seen_sentences: set[str] = set()
         query_words = {
             word.lower()
@@ -445,17 +471,14 @@ class WikipediaRAG:
                         score += 0.8
 
                 if score > 0 or not scored_sentences:
-                    scored_sentences.append((score, sentence))
+                    scored_sentences.append((score, item_index, sentence_index, sentence))
 
         if not scored_sentences:
             return "I don't know."
 
-        scored_sentences.sort(key=lambda item: (-item[0], len(item[1])))
-        collected: List[str] = []
-        for _, sentence in scored_sentences:
-            collected.append(sentence)
-            if len(collected) >= 3:
-                break
+        scored_sentences.sort(key=lambda item: (-item[0], len(item[3])))
+        best = sorted(scored_sentences[:3], key=lambda item: item[1:3])
+        collected = [item[3] for item in best]
 
         answer = " ".join(collected).strip()
         answer = re.sub(r'\s+"', ' "', answer)
@@ -573,6 +596,10 @@ class WikipediaRAG:
         )
         if not contexts:
             contexts = self.retrieve(normalized_query, k=min(top_k, MAX_CONTEXT_CHUNKS))
+        opening = self.opening_chunk(normalized_query, ranked_suggestions)
+        if opening:
+            contexts = [opening] + [item for item in contexts if item.text != opening.text]
+            contexts = contexts[:top_k]
         filtered_suggestions = [
             item for item in ranked_suggestions if self.is_topic_relevant_to_query(normalized_query, item)
         ]
@@ -587,7 +614,11 @@ class WikipediaRAG:
                 confidence="No match",
                 confidence_score=0.0,
             )
-        answer = self.build_grounded_answer(normalized_query, contexts)
+        opening_sentences = self.split_sentences(opening.text)[:3] if opening else []
+        if opening_sentences:
+            answer = " ".join(opening_sentences)
+        else:
+            answer = self.build_grounded_answer(normalized_query, contexts)
         confidence_score = self.compute_confidence_score(contexts)
         confidence = self.confidence_label(confidence_score)
 
