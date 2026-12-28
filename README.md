@@ -2,6 +2,8 @@
 
 A lightweight retrieval-based question answering chatbot built with Python, FAISS, a sentence-transformer embedder, Wikipedia, and Streamlit.
 
+**Live app:** https://snesha-wikipedia-assistant.streamlit.app
+
 It retrieves relevant Wikipedia passages, builds an answer from the best-matching sentences, and shows clickable source links so users can verify the response directly on Wikipedia.
 
 ## Features
