@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Dict, List, Sequence, Tuple
@@ -9,6 +10,8 @@ import faiss
 import numpy as np
 import wikipedia
 from sentence_transformers import SentenceTransformer
+
+wikipedia.set_user_agent("wikipedia-rag/1.0 (https://github.com/Sneshapandit/wikipedia-rag)")
 
 DEFAULT_TOPICS = [
     "Artificial Intelligence",
@@ -55,6 +58,7 @@ class WikipediaRAG:
         self.index: faiss.IndexFlatIP | None = None
         self.chunks: List[Dict[str, str]] = []
         self.indexed_topics: set[str] = set()
+        self._lock = threading.Lock()
 
     @staticmethod
     def _load_embedding_model(model_name: str) -> SentenceTransformer:
@@ -136,6 +140,10 @@ class WikipediaRAG:
             self.index = faiss.IndexFlatIP(embedding_dim)
 
     def add_documents(self, documents: Sequence[Tuple[str, str]]) -> None:
+        with self._lock:
+            self._add_documents(documents)
+
+    def _add_documents(self, documents: Sequence[Tuple[str, str]]) -> None:
         new_entries: List[Dict[str, str]] = []
         for source, document in documents:
             if source in self.indexed_topics:
@@ -157,8 +165,8 @@ class WikipediaRAG:
 
         embeddings = self._encode_texts([entry["text"] for entry in new_entries])
         self._ensure_index(embeddings.shape[1])
-        self.index.add(embeddings)
         self.chunks.extend(new_entries)
+        self.index.add(embeddings)
 
     def load_default_data(self, topics: Sequence[str] | None = None) -> None:
         topic_list = list(topics or DEFAULT_TOPICS)
@@ -230,7 +238,7 @@ class WikipediaRAG:
         if not allowed:
             return []
 
-        retrieved = self.retrieve(query, k=max(k * 3, k))
+        retrieved = self.retrieve(query, k=len(self.chunks))
         filtered = [item for item in retrieved if item.source in allowed]
         return filtered[:k]
 

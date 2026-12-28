@@ -72,3 +72,12 @@ def test_unrelated_question_is_not_answered(rag, monkeypatch):
 
 def test_empty_question(rag):
     assert rag.answer_question("   ").status == "empty_query"
+
+
+def test_source_filter_still_works_when_many_topics_are_loaded(rag):
+    rag.add_documents([
+        (f"Turing copy {n}", "Turing Turing Turing. " + f"Page number {n} repeats the same name so that it ranks first in the results.")
+        for n in range(30)
+    ])
+    results = rag.retrieve_for_sources("Turing", allowed_sources=["Alan Turing"], k=1)
+    assert [item.source for item in results] == ["Alan Turing"]
